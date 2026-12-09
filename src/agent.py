@@ -14,6 +14,20 @@ from src.tools import ToolExecutor
 
 MAX_REACT_STEPS = 6
 
+TOOL_SIGNATURES = {
+    "get_customer_pets": "get_customer_pets({})",
+    "get_customer_bookings": "get_customer_bookings({})",
+    "get_policy_rules": "get_policy_rules({})",
+    "preflight_and_suggest_slots": "preflight_and_suggest_slots({'pet_id': '...', 'service_id': '...', 'preferred_date': 'YYYY-MM-DD', 'preferred_groomer_name': 'optional'})",
+    "book_appointment": "book_appointment({'pet_id': '...', 'slot_id': '...', 'service_id': '...', 'confirmed': false})",
+    "cancel_appointment": "cancel_appointment({'booking_id': '...', 'confirmed': false})",
+    "reschedule_appointment": "reschedule_appointment({'booking_id': '...', 'new_slot_id': '...', 'confirmed': false})",
+    "get_customer_memory": "get_customer_memory({'query': ''})",
+    "set_consent": "set_consent({'consent': true})",
+    "upsert_semantic_fact": "upsert_semantic_fact({'fact_key': '...', 'fact_value': '...'})",
+    "forget_facts": "forget_facts({'fact_keys': ['...']})",
+}
+
 
 class ReActAgent:
     def __init__(
@@ -47,42 +61,53 @@ class ReActAgent:
         cid = state.customer_id
         s_date = state.session_date
         s_dt = f"{state.session_date}T{state.session_time}:00"
+        args = args if isinstance(args, dict) else {}
         idem = hashlib.sha256(
             f"{state.session_id}:{tool_name}:{json.dumps(args, sort_keys=True)}".encode()
         ).hexdigest()[:16]
 
-        if tool_name == "get_customer_pets":
-            return self.tools.get_customer_pets(cid)
-        if tool_name == "get_customer_bookings":
-            return self.tools.get_customer_bookings(cid)
-        if tool_name == "get_policy_rules":
-            return self.tools.get_policy_rules(s_date)
-        if tool_name == "preflight_and_suggest_slots":
-            return self.tools.preflight_and_suggest_slots(
-                cid, args.get("pet_id", ""), args.get("service_id", ""), s_date,
-                args.get("preferred_date"), args.get("preferred_groomer_name"),
-            )
-        if tool_name == "book_appointment":
-            return self.tools.book_appointment(
-                cid, args["pet_id"], args["slot_id"], args["service_id"], s_date, idem,
-                confirmed=bool(args.get("confirmed", False)),
-            )
-        if tool_name == "cancel_appointment":
-            return self.tools.cancel_appointment(
-                cid, args["booking_id"], s_dt, idem, confirmed=bool(args.get("confirmed", False))
-            )
-        if tool_name == "reschedule_appointment":
-            return self.tools.reschedule_appointment(
-                cid, args["booking_id"], args["new_slot_id"], s_date, idem,
-                confirmed=bool(args.get("confirmed", False)),
-            )
-        if tool_name == "get_customer_memory":
-            return self.memory.get_customer_memory(cid, args.get("query", ""))
-        if tool_name == "upsert_semantic_fact":
-            return self.memory.upsert_semantic_fact(cid, args["fact_key"], args["fact_value"], s_date, state.session_id)
-        if tool_name == "forget_facts":
-            return self.memory.forget_facts(cid, args.get("fact_keys", []), state=state)
-        return {"status": "ERROR", "error": f"Unknown tool: {tool_name}"}
+        try:
+            if tool_name == "get_customer_pets":
+                return self.tools.get_customer_pets(cid)
+            if tool_name == "get_customer_bookings":
+                return self.tools.get_customer_bookings(cid)
+            if tool_name == "get_policy_rules":
+                return self.tools.get_policy_rules(s_date)
+            if tool_name == "preflight_and_suggest_slots":
+                return self.tools.preflight_and_suggest_slots(
+                    cid, args["pet_id"], args["service_id"], s_date,
+                    args.get("preferred_date"), args.get("preferred_groomer_name"),
+                )
+            if tool_name == "book_appointment":
+                return self.tools.book_appointment(
+                    cid, args["pet_id"], args["slot_id"], args["service_id"], s_date, idem,
+                    confirmed=bool(args.get("confirmed", False)),
+                )
+            if tool_name == "cancel_appointment":
+                return self.tools.cancel_appointment(
+                    cid, args["booking_id"], s_dt, idem, confirmed=bool(args.get("confirmed", False))
+                )
+            if tool_name == "reschedule_appointment":
+                return self.tools.reschedule_appointment(
+                    cid, args["booking_id"], args["new_slot_id"], s_date, idem,
+                    confirmed=bool(args.get("confirmed", False)),
+                )
+            if tool_name == "get_customer_memory":
+                return self.memory.get_customer_memory(cid, args.get("query", ""))
+            if tool_name == "set_consent":
+                self.memory.set_consent(cid, bool(args.get("consent", True)))
+                return {"status": "CONSENT_UPDATED", "consent": bool(args.get("consent", True))}
+            if tool_name == "upsert_semantic_fact":
+                return self.memory.upsert_semantic_fact(cid, args["fact_key"], args["fact_value"], s_date, state.session_id)
+            if tool_name == "forget_facts":
+                return self.memory.forget_facts(cid, args.get("fact_keys", []), state=state)
+            return {"status": "VALIDATION_ERROR", "error": f"Unknown tool '{tool_name}'. Valid tools: {list(TOOL_SIGNATURES.keys())}"}
+        except (KeyError, TypeError, ValueError) as exc:
+            hint = TOOL_SIGNATURES.get(tool_name, "Check tool name and required arguments.")
+            return {
+                "status": "VALIDATION_ERROR",
+                "error": f"Missing or invalid argument {exc} for '{tool_name}'. Expected: {hint}",
+            }
 
     def run_turn(self, state: ConversationState, user_message: str) -> str:
         state.turn_count += 1
@@ -98,32 +123,35 @@ class ReActAgent:
                 return reply
             if any(w in lower for w in ("yes", "confirm", "go ahead", "proceed", "book it")):
                 pending = state.pending_confirmation
-                actions = pending.get("actions", [pending])
-                results = []
-                for act in actions:
-                    act_args = {**act["tool_args"], "confirmed": True}
-                    res = self._dispatch_tool(state, act["tool_name"], act_args)
-                    self.logger.log({
-                        "event_type": "tool_call",
-                        "session_id": state.session_id,
-                        "session_date": state.session_date,
-                        "customer_id": state.customer_id,
-                        "turn": state.turn_count,
-                        "tool_name": act["tool_name"],
-                        "args": act_args,
-                        "result": res,
-                    })
-                    results.append(res)
-                if state.pending_consent_facts and "save" in lower:
-                    self.memory.set_consent(state.customer_id, True)
-                    for k, v in state.pending_consent_facts.items():
-                        self.memory.upsert_semantic_fact(state.customer_id, k, v, state.session_date, state.session_id)
-                    state.pending_consent_facts = {}
+                actions = pending.get("actions", [pending]) if isinstance(pending, dict) else []
+                valid_actions = [a for a in actions if isinstance(a, dict) and a.get("tool_name")]
+                if valid_actions:
+                    results = []
+                    for act in valid_actions:
+                        act_args = {**(act.get("tool_args") or {}), "confirmed": True}
+                        res = self._dispatch_tool(state, act["tool_name"], act_args)
+                        self.logger.log({
+                            "event_type": "tool_call",
+                            "session_id": state.session_id,
+                            "session_date": state.session_date,
+                            "customer_id": state.customer_id,
+                            "turn": state.turn_count,
+                            "tool_name": act["tool_name"],
+                            "args": act_args,
+                            "result": res,
+                        })
+                        results.append(res)
+                    if state.pending_consent_facts and "save" in lower:
+                        self.memory.set_consent(state.customer_id, True)
+                        for k, v in state.pending_consent_facts.items():
+                            self.memory.upsert_semantic_fact(state.customer_id, k, v, state.session_date, state.session_id)
+                        state.pending_consent_facts = {}
+                    state.pending_confirmation = None
+                    reply = f"Done! Action completed: {json.dumps(results)}"
+                    state.turns.append({"role": "assistant", "content": reply})
+                    self.state_store.save(state)
+                    return reply
                 state.pending_confirmation = None
-                reply = f"Done! Action completed: {json.dumps(results)}"
-                state.turns.append({"role": "assistant", "content": reply})
-                self.state_store.save(state)
-                return reply
 
         policy_block = self.policy.format_policy_prompt_block(state.session_date)
         ltm = self.memory.get_customer_memory(state.customer_id, query=user_message)
