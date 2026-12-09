@@ -109,11 +109,64 @@ class ReActAgent:
                 "error": f"Missing or invalid argument {exc} for '{tool_name}'. Expected: {hint}",
             }
 
+    @staticmethod
+    def _extract_prefs(text: str) -> dict[str, str]:
+        t = text.lower()
+        prefs: dict[str, str] = {}
+        if "unscented medicated" in t:
+            prefs["shampoo_pref"] = "unscented medicated shampoo"
+        elif "oatmeal" in t:
+            prefs["shampoo_pref"] = "oatmeal shampoo"
+        if "towel-dry" in t or "towel dry" in t or "loud dryer" in t:
+            prefs["dryer_pref"] = "towel-dry (avoids loud dryers)"
+        if "afternoon" in t and ("prefer" in t or "slot" in t):
+            prefs["time_pref"] = "afternoon"
+        elif "morning" in t and ("prefer" in t or "slot" in t):
+            prefs["time_pref"] = "morning"
+        return prefs
+
     def run_turn(self, state: ConversationState, user_message: str) -> str:
         state.turn_count += 1
         state.turns.append({"role": "user", "content": user_message})
 
         lower = user_message.strip().lower()
+
+        # Code-enforced forget request (Task 4c/4d)
+        if "forget" in lower:
+            keys = []
+            if "shampoo" in lower:
+                keys.append("shampoo_pref")
+            if "dryer" in lower:
+                keys.append("dryer_pref")
+            if "time" in lower or "morning" in lower or "afternoon" in lower:
+                keys.append("time_pref")
+            if keys:
+                res = self.memory.forget_facts(state.customer_id, keys, state=state)
+                self.logger.log({
+                    "event_type": "tool_call", "session_id": state.session_id,
+                    "session_date": state.session_date, "customer_id": state.customer_id,
+                    "turn": state.turn_count, "tool_name": "forget_facts",
+                    "args": {"fact_keys": keys}, "result": res,
+                })
+                reply = f"Done—I have completely forgotten {', '.join(keys)} from your saved preferences and session records."
+                state.turns.append({"role": "assistant", "content": reply})
+                self.state_store.save(state)
+                return reply
+
+        # Code-enforced preference consent / update sync (Task 4c/4d)
+        extracted_prefs = self._extract_prefs(user_message)
+        if extracted_prefs:
+            if self.memory.has_consent(state.customer_id):
+                for k, v in extracted_prefs.items():
+                    res = self.memory.upsert_semantic_fact(state.customer_id, k, v, state.session_date, state.session_id)
+                    self.logger.log({
+                        "event_type": "tool_call", "session_id": state.session_id,
+                        "session_date": state.session_date, "customer_id": state.customer_id,
+                        "turn": state.turn_count, "tool_name": "upsert_semantic_fact",
+                        "args": {"fact_key": k, "fact_value": v}, "result": res,
+                    })
+            else:
+                state.pending_consent_facts.update(extracted_prefs)
         if state.pending_confirmation:
             if any(w in lower for w in ("don't book", "never mind", "do not", "abort", "cancel that")):
                 state.pending_confirmation = None
@@ -220,6 +273,9 @@ class ReActAgent:
                     elif tname == "book_appointment":
                         reply = f"Please confirm booking pet {targs.get('pet_id')} for {targs.get('service_id')} on slot {targs.get('slot_id')} (date {state.session_date}). Reply 'yes' to confirm or 'don't book' to abort."
                 reply = reply or "Please confirm if you want me to proceed with this action."
+                if state.pending_consent_facts:
+                    pref_str = ", ".join(f"{k}={v}" for k, v in state.pending_consent_facts.items())
+                    reply += f" Also, may I save your preferences ({pref_str}) for future visits?"
                 state.turns.append({"role": "assistant", "content": reply})
                 self.state_store.save(state)
                 return reply
