@@ -12,7 +12,7 @@ from src.schemas import AgentStepOutput
 from src.state import ConversationState, StateStore
 from src.tools import ToolExecutor
 
-MAX_REACT_STEPS = 6
+MAX_REACT_STEPS = 8
 
 TOOL_SIGNATURES = {
     "get_customer_pets": "get_customer_pets({})",
@@ -305,6 +305,26 @@ class ReActAgent:
                     "args": parsed.tool_args,
                     "result": observation,
                 })
+                if isinstance(observation, dict) and observation.get("status") == "NEEDS_CONFIRMATION":
+                    state.pending_confirmation = {"tool_name": parsed.tool_name, "tool_args": parsed.tool_args}
+                    if parsed.tool_name == "cancel_appointment":
+                        reply = (
+                            f"Please confirm cancelling {parsed.tool_args.get('booking_id')}: "
+                            f"{observation.get('reason', '')} Fee: Rs. {observation.get('cancellation_fee_inr', 'N/A')} "
+                            f"(Policy {observation.get('policy_version', 'N/A')}). Reply 'yes' to confirm."
+                        )
+                    else:
+                        reply = (
+                            f"Please confirm {parsed.tool_name} ({json.dumps(parsed.tool_args)}) "
+                            f"for session_date={state.session_date}. Reply 'yes' to confirm or 'don't book' to abort."
+                        )
+                    if state.pending_consent_facts:
+                        pref_str = ", ".join(f"{k}={v}" for k, v in state.pending_consent_facts.items())
+                        reply += f" Also, may I save your preferences ({pref_str}) for future visits?"
+                    state.turns.append({"role": "assistant", "content": reply})
+                    self.state_store.save(state)
+                    return reply
+
                 messages.append({"role": "assistant", "content": parsed.model_dump_json()})
                 messages.append({"role": "user", "content": f"Tool Observation: {json.dumps(observation)}"})
 
