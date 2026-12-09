@@ -23,7 +23,7 @@ def main() -> None:
         llm=llm,
         db_path=DB_PATH,
         log_path=LOG_PATH,
-        max_steps=1 if args.mode == "baseline" else 6,
+        max_steps=1 if args.mode == "baseline" else 8,
     )
     store = StateStore(DB_PATH)
     state = store.load(args.session_id, args.customer, args.session_date, args.session_time)

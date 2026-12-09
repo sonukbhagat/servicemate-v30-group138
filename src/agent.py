@@ -101,6 +101,8 @@ class ReActAgent:
                 return self.memory.upsert_semantic_fact(cid, args["fact_key"], args["fact_value"], s_date, state.session_id)
             if tool_name == "forget_facts":
                 return self.memory.forget_facts(cid, args.get("fact_keys", []), state=state)
+            if tool_name == "ask_confirmation":
+                return {"status": "VALIDATION_ERROR", "error": "'ask_confirmation' is an action, NOT a tool! First call preflight_and_suggest_slots(pet_id, service_id, preferred_date) to get a real slot_id (like SLT-04B), then call book_appointment(pet_id, slot_id, service_id, confirmed=false)."}
             return {"status": "VALIDATION_ERROR", "error": f"Unknown tool '{tool_name}'. Valid tools: {list(TOOL_SIGNATURES.keys())}"}
         except (KeyError, TypeError, ValueError) as exc:
             hint = TOOL_SIGNATURES.get(tool_name, "Check tool name and required arguments.")
@@ -208,7 +210,9 @@ class ReActAgent:
 
         policy_block = self.policy.format_policy_prompt_block(state.session_date)
         ltm = self.memory.get_customer_memory(state.customer_id, query=user_message)
-        ltm_text = f"Customer Long-Term Memory: {json.dumps(ltm)}"
+        pets_info = self.tools.get_customer_pets(state.customer_id)["pets"]
+        pets_summary = [{"pet_id": x["pet_id"], "name": x["name"], "species": x["species"], "size_tier": x["size_tier"]} for x in pets_info]
+        ltm_text = f"Customer Pets: {json.dumps(pets_summary)}\nCustomer Long-Term Memory: {json.dumps(ltm)}"
         stm_text, _ = self.memory.get_short_term_context(state, strategy=self.stm_strategy)
         budget_info = self.memory.fit_to_budget(
             self.system_prompt, policy_block, ltm_text, stm_text, strategy=self.budget_strategy
