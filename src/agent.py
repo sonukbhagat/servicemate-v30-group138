@@ -209,7 +209,17 @@ class ReActAgent:
 
             if parsed.action == "ask_confirmation":
                 state.pending_confirmation = parsed.pending_action
-                reply = parsed.final_response or "Please confirm if you want me to proceed with this action."
+                reply = parsed.final_response
+                if not reply and isinstance(parsed.pending_action, dict):
+                    pa = parsed.pending_action
+                    tname = pa.get("tool_name")
+                    targs = pa.get("tool_args") or {}
+                    if tname == "cancel_appointment" and targs.get("booking_id"):
+                        prev = self._dispatch_tool(state, "cancel_appointment", {"booking_id": targs["booking_id"], "confirmed": False})
+                        reply = f"Please confirm cancelling {targs['booking_id']}: {prev.get('reason', '')} Fee: Rs. {prev.get('cancellation_fee_inr', 'N/A')} (Policy {prev.get('policy_version', 'N/A')}). Reply 'yes' to confirm."
+                    elif tname == "book_appointment":
+                        reply = f"Please confirm booking pet {targs.get('pet_id')} for {targs.get('service_id')} on slot {targs.get('slot_id')} (date {state.session_date}). Reply 'yes' to confirm or 'don't book' to abort."
+                reply = reply or "Please confirm if you want me to proceed with this action."
                 state.turns.append({"role": "assistant", "content": reply})
                 self.state_store.save(state)
                 return reply
