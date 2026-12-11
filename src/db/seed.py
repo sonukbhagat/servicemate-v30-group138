@@ -71,6 +71,7 @@ def init_and_seed(db_path: str = "data/pet_grooming.db", reset: bool = True) -> 
         ("SLT-23", "2026-08-10", "14:00", "15:00", "GRM-03", "AVAILABLE"),
     ]
     conn.executemany("INSERT INTO slots VALUES (?, ?, ?, ?, ?, ?)", slots)
+    
 
     bookings = [
         ("BKG-201", "CUST-101", "PET-101B", "SLT-12", "SVC-FULL", "CONFIRMED", 1350, "v1", "2026-05-25", 0, "seed-bkg-201", "2026-05-25T09:00:00"),
@@ -81,6 +82,7 @@ def init_and_seed(db_path: str = "data/pet_grooming.db", reset: bool = True) -> 
     ]
     conn.executemany("INSERT INTO bookings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", bookings)
 
+    
     policies = [
         (
             "POL-CAN-V1", "cancellation_policy", "v1", "2025-01-01", "2026-05-31",
@@ -113,6 +115,7 @@ def init_and_seed(db_path: str = "data/pet_grooming.db", reset: bool = True) -> 
             "15% loyalty discount for customers with >= 3 completed visits; Rs. 250 weekend surcharge on Sat/Sun."
         ),
     ]
+    
     conn.executemany("INSERT INTO policy_rules VALUES (?, ?, ?, ?, ?, ?, ?)", policies)
 
     conn.commit()
