@@ -23,11 +23,21 @@ CREATE TABLE IF NOT EXISTS pets (
     notes TEXT DEFAULT ''
 );
 
+
 CREATE TABLE IF NOT EXISTS groomers (
     groomer_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     certified_large_breed INTEGER NOT NULL DEFAULT 0,
     certified_cats INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS slots (
+    slot_id TEXT PRIMARY KEY,
+    slot_date TEXT NOT NULL,
+    start_time TEXT NOT NULL,
+    end_time TEXT NOT NULL,
+    groomer_id TEXT NOT NULL REFERENCES groomers(groomer_id),
+    status TEXT NOT NULL CHECK(status IN ('AVAILABLE', 'BOOKED', 'BLOCKED'))
 );
 
 CREATE TABLE IF NOT EXISTS services (
@@ -39,14 +49,7 @@ CREATE TABLE IF NOT EXISTS services (
     cat_allowed INTEGER NOT NULL DEFAULT 1
 );
 
-CREATE TABLE IF NOT EXISTS slots (
-    slot_id TEXT PRIMARY KEY,
-    slot_date TEXT NOT NULL,
-    start_time TEXT NOT NULL,
-    end_time TEXT NOT NULL,
-    groomer_id TEXT NOT NULL REFERENCES groomers(groomer_id),
-    status TEXT NOT NULL CHECK(status IN ('AVAILABLE', 'BOOKED', 'BLOCKED'))
-);
+
 
 CREATE TABLE IF NOT EXISTS bookings (
     booking_id TEXT PRIMARY KEY,
@@ -81,15 +84,7 @@ CREATE TABLE IF NOT EXISTS conversation_state (
     updated_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS memory_semantic (
-    fact_id TEXT PRIMARY KEY,
-    customer_id TEXT NOT NULL REFERENCES customers(customer_id),
-    fact_key TEXT NOT NULL,
-    fact_value TEXT NOT NULL,
-    updated_on TEXT NOT NULL,
-    source_session TEXT NOT NULL,
-    UNIQUE(customer_id, fact_key)
-);
+
 
 CREATE TABLE IF NOT EXISTS memory_episodic (
     event_id TEXT PRIMARY KEY,
@@ -98,6 +93,16 @@ CREATE TABLE IF NOT EXISTS memory_episodic (
     event_type TEXT NOT NULL,
     summary TEXT NOT NULL,
     ref_booking_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS memory_semantic (
+    fact_id TEXT PRIMARY KEY,
+    customer_id TEXT NOT NULL REFERENCES customers(customer_id),
+    fact_key TEXT NOT NULL,
+    fact_value TEXT NOT NULL,
+    updated_on TEXT NOT NULL,
+    source_session TEXT NOT NULL,
+    UNIQUE(customer_id, fact_key)
 );
 
 CREATE TABLE IF NOT EXISTS idempotency_log (
